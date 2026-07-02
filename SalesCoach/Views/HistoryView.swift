@@ -41,10 +41,15 @@ struct HistoryView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(record.displayTitle)
                 .font(.headline)
-            Text(record.crmSummary)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
+            if record.analysisStatus.needsAnalysis {
+                AnalysisStatusBadge(status: record.analysisStatus)
+                    .padding(.top, 1)
+            } else {
+                Text(record.crmSummary)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
         }
         .padding(.vertical, 2)
     }

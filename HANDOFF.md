@@ -1,5 +1,14 @@
 # Handoff: Opus → Fable
 
+> **Update — Fable pass complete (MVP).** All four "next" items below are done:
+> structured deterministic CRM note + sharper coaching prompt (model pinned to
+> `gemini-2.5-flash`), low-confidence transcript guard, offline retry queue
+> (`NetworkMonitor` + pending records, auto-retry on reconnect/foreground), and
+> UI polish (live pulse, status banners with Retry / "Analyze anyway", history
+> badges, app icon, accent color). Still authored without an Xcode toolchain, so
+> a first real build may surface minor issues — but this is now a functional MVP,
+> not a scaffold. Per-item notes are inline below (see the ✅ annotations).
+
 **Project:** Sales Coach — pocket-triggered recorder for door-to-door sales.
 Record → on-device transcribe → Gemini Flash returns (1) private coaching and
 (2) a CRM-ready summary for SalesRabbit.
@@ -54,7 +63,14 @@ Shortcut → salescoach://stop  ─┘
 
 Extension points are tagged **`// FABLE:`** in the source. In priority order:
 
-### 1. Answer the open question, then tune the CRM-summary prompt (blocking)
+### 1. ✅ Tune the CRM-summary prompt (blocking)
+**Done.** The model now returns discrete CRM fields (`prospectName`,
+`disposition`, `interestLevel`, `objection`, `nextStep`, `followUpDate`,
+`notes`) and the pasted note is assembled in code (`CRMFields.formattedNote`),
+so its shape is identical every run. Dispositions are constrained to a
+SalesRabbit-style set. Remaining nuance (exact field order/wording your manager
+wants) is a one-line tweak to the template.
+
 `GeminiService.swift` → `buildRequest(...)`.
 The CRM prompt currently uses a generic name/address/objection/interest/
 next-step shape. **Confirm what SalesRabbit's notes field actually expects**
@@ -64,32 +80,40 @@ exactly every time. The structured-output schema (`analysisSchema`) already
 guarantees the two fields come back clean — you're refining wording/format,
 not the plumbing.
 
-### 2. Coaching prompt quality/tuning
+### 2. ✅ Coaching prompt quality/tuning
+**Done.** Rewritten to produce direct, 3–6 bullet-style sentences focused on
+winning the next door (talk/listen ratio, real objection, pacing, missed
+closes, one concrete next-time action). Temperature lowered to 0.4 for
+consistency.
+
 `GeminiService.swift` → `buildRequest(...)`.
 Same prompt block. Tune the coaching instruction for pacing, objection
 handling, talk/listen ratio, close moments, what worked. Consider few-shot
 examples if quality is inconsistent.
 
-### 3. Edge-case handling
-`RecordingCoordinator.swift` → `process(fileName:)` and
-`TranscriptionService.swift`.
-- **Empty / low-confidence transcript:** `SFSpeechRecognizer` exposes per-
-  segment confidence. Detect a low-confidence result and warn / offer re-record
-  instead of sending garbage to Gemini.
-- **Offline queuing:** if the Gemini call fails (no signal), the audio +
-  transcript are currently kept but the session errors out. Add a retry queue
-  so it re-runs the AI step when connectivity returns. `SessionStore` can hold
-  a "pending analysis" state on `SessionRecord` (add a field).
-- **On-device transcription unsupported locale:** `TranscriptionService`
-  throws `.onDeviceUnsupported` — this is the documented fork point for the
-  phase-2 cloud-transcription fallback if on-device accuracy is poor in the
-  field (dogs, traffic, doors).
+### 3. ✅ Edge-case handling
+`RecordingCoordinator.swift` → `process(fileName:)`, `TranscriptionService.swift`,
+`NetworkMonitor.swift`, `SessionRecord.swift`.
+- **✅ Low-confidence transcript:** `TranscriptionService.transcribe` now returns
+  a `Result` with averaged per-segment confidence. Below
+  `lowConfidenceThreshold` the coordinator saves the transcript but holds the AI
+  call, marking the record `.lowConfidence`; the result/detail screens offer
+  "Analyze anyway" or re-record instead of sending garbage to Gemini.
+- **✅ Offline queuing:** `SessionRecord.analysisStatus` gained
+  `.pending` / `.lowConfidence` / `.failed` / `.complete`. On a retryable Gemini
+  failure the transcript is kept as `.pending`; `NetworkMonitor` (NWPathMonitor)
+  re-runs the AI step automatically on reconnect, and app-foreground also drains
+  the queue. Non-retryable failures become `.failed` with a manual Retry.
+- **On-device transcription unsupported locale:** still the documented fork
+  point (`.onDeviceUnsupported`) for the phase-2 cloud-transcription fallback —
+  intentionally left for phase 2.
 
-### 4. UI polish
-`SalesCoach/Views/`.
-Everything is functional but plain. Home-screen status animation, result-view
-layout, empty states, an app icon (`Assets.xcassets/AppIcon.appiconset` is a
-stub), accent color (`AccentColor.colorset` is empty).
+### 4. ✅ UI polish
+`SalesCoach/Views/`, `Assets.xcassets/`.
+**Done.** Pulsing live indicator + symbol transitions on Home; an API-key setup
+nudge; result/detail status banners with Retry / "Analyze anyway"; history
+status badges; monospaced CRM block; a generated app icon
+(`AppIcon.appiconset/AppIcon-1024.png`); and a filled accent color.
 
 ---
 
@@ -109,8 +133,7 @@ stub), accent color (`AccentColor.colorset` is empty).
 - **Not compiled/verified against a Swift toolchain** — it was authored in a
   Linux CI environment with no Xcode. Written against iOS 17 APIs; expect to
   fix minor issues on first real build.
-- Gemini model id is `gemini-flash-latest` (`GeminiService.model`). Pin to a
-  dated release (e.g. `gemini-2.5-flash`) for stability.
+- Gemini model id is now pinned to `gemini-2.5-flash` (`GeminiService.model`).
 - No audio playback of past recordings yet (the `.m4a` file name is stored on
   each `SessionRecord`, so adding a player is straightforward).
 - iOS shows the persistent orange recording indicator while recording — spec

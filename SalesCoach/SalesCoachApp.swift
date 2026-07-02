@@ -5,6 +5,7 @@ struct SalesCoachApp: App {
 
     @StateObject private var store: SessionStore
     @StateObject private var coordinator: RecordingCoordinator
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         let store = SessionStore()
@@ -24,6 +25,13 @@ struct SalesCoachApp: App {
                         coordinator.handle(action)
                     }
                 }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // Coming back to the foreground is a good moment to drain any
+            // analyses that were left pending while offline.
+            if phase == .active {
+                coordinator.retryPendingAnalyses()
+            }
         }
     }
 }

@@ -5,6 +5,14 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject private var coordinator: RecordingCoordinator
     @State private var showingSettings = false
+    @State private var pulse = false
+
+    private var isLive: Bool {
+        switch coordinator.state {
+        case .recording, .armed: return true
+        default: return false
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -13,6 +21,9 @@ struct HomeView: View {
                 statusIndicator
                 statusLabel
                 Spacer()
+                if !KeychainService.hasAPIKey {
+                    setupHint
+                }
                 hint
             }
             .padding()
@@ -48,9 +59,12 @@ struct HomeView: View {
 
     private var statusIndicator: some View {
         ZStack {
+            // Outer ring pulses while armed/recording for a glanceable "live" cue.
             Circle()
                 .fill(indicatorColor.opacity(0.15))
                 .frame(width: 220, height: 220)
+                .scaleEffect(isLive && pulse ? 1.12 : 1.0)
+                .opacity(isLive && pulse ? 0.5 : 1.0)
             Circle()
                 .fill(indicatorColor.opacity(0.25))
                 .frame(width: 160, height: 160)
@@ -61,9 +75,32 @@ struct HomeView: View {
                 Image(systemName: indicatorSymbol)
                     .font(.system(size: 72, weight: .semibold))
                     .foregroundStyle(indicatorColor)
+                    .contentTransition(.symbolEffect(.replace))
             }
         }
         .animation(.easeInOut, value: coordinator.state)
+        .onChange(of: isLive) { _, live in
+            if live {
+                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+                    pulse = true
+                }
+            } else {
+                withAnimation(.easeInOut(duration: 0.2)) { pulse = false }
+            }
+        }
+    }
+
+    private var setupHint: some View {
+        Button {
+            showingSettings = true
+        } label: {
+            Label("Add your Gemini API key to start", systemImage: "key.fill")
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Color.orange.opacity(0.15), in: Capsule())
+                .foregroundStyle(.orange)
+        }
     }
 
     private var statusLabel: some View {

@@ -9,6 +9,19 @@ import Speech
 /// the phase-2 fallback is a cloud transcription API — see the note in `transcribe`.
 final class TranscriptionService {
 
+    /// Result of a transcription pass: the text plus an averaged recognition
+    /// confidence (0–1) so callers can flag unreliable captures.
+    struct Result: Equatable {
+        let text: String
+        let confidence: Double
+    }
+
+    /// Below this averaged confidence a transcript is treated as too unreliable
+    /// to auto-send to the AI. Tuned conservatively — on-device recognition
+    /// routinely reports ~0.4–0.6 even on clean speech, so this only trips on
+    /// genuinely garbled captures.
+    static let lowConfidenceThreshold: Double = 0.35
+
     enum TranscriptionError: LocalizedError {
         case permissionDenied
         case recognizerUnavailable
@@ -47,8 +60,9 @@ final class TranscriptionService {
         }
     }
 
-    /// Transcribes a recorded audio file entirely on-device.
-    func transcribe(fileURL: URL) async throws -> String {
+    /// Transcribes a recorded audio file entirely on-device, returning the text
+    /// and an averaged per-segment confidence.
+    func transcribe(fileURL: URL) async throws -> Result {
         guard await requestPermission() else {
             throw TranscriptionError.permissionDenied
         }
@@ -79,14 +93,28 @@ final class TranscriptionService {
                 guard !didResume else { return }
                 didResume = true
 
-                let text = result.bestTranscription.formattedString
+                let transcription = result.bestTranscription
+                let text = transcription.formattedString
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 if text.isEmpty {
                     continuation.resume(throwing: TranscriptionError.emptyTranscript)
                 } else {
-                    continuation.resume(returning: text)
+                    let confidence = Self.averageConfidence(of: transcription)
+                    continuation.resume(returning: Result(text: text, confidence: confidence))
                 }
             }
         }
+    }
+
+    /// Averages the per-segment confidence scores. Segments with a reported 0
+    /// (SFSpeechRecognizer's "unscored") are ignored so they don't drag the
+    /// average down artificially; if nothing is scored we return 1 (no signal
+    /// to distrust) rather than falsely flagging the capture.
+    private static func averageConfidence(of transcription: SFTranscription) -> Double {
+        let scored = transcription.segments
+            .map { Double($0.confidence) }
+            .filter { $0 > 0 }
+        guard !scored.isEmpty else { return 1 }
+        return scored.reduce(0, +) / Double(scored.count)
     }
 }

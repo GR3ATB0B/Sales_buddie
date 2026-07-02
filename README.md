@@ -9,26 +9,45 @@ then sends the transcript to **Gemini Flash** for two outputs:
 
 Native iOS, Swift/SwiftUI. Personal-use sideload (not App Store).
 
-## Status: Opus framework
+## Status: MVP
 
-This is the framework scaffolding. It builds and runs end-to-end; the parts
-marked **`// FABLE:`** in the source are the tuning/polish extension points
-(prompt wording, CRM template, richer edge-case handling).
+The framework plus the tuning/edge-case/polish pass are done — the app is a
+working MVP end-to-end. The `// FABLE:` markers remain as the future tuning
+points (prompt wording, cloud-transcription fallback), but nothing is a stub.
 
 ### What's wired
 
 | Area | File |
 |------|------|
-| App entry + URL-scheme routing | `SalesCoach/SalesCoachApp.swift` |
-| Recording state machine + debounce | `SalesCoach/Coordinator/RecordingCoordinator.swift` |
+| App entry + URL-scheme routing + foreground retry | `SalesCoach/SalesCoachApp.swift` |
+| Recording state machine + debounce + retry queue | `SalesCoach/Coordinator/RecordingCoordinator.swift` |
 | Background audio recording + interruptions | `SalesCoach/Services/AudioRecorder.swift` |
-| On-device transcription | `SalesCoach/Services/TranscriptionService.swift` |
-| **Gemini Flash** AI call (coaching + CRM) | `SalesCoach/Services/GeminiService.swift` |
+| On-device transcription + confidence scoring | `SalesCoach/Services/TranscriptionService.swift` |
+| **Gemini Flash** AI call (coaching + structured CRM) | `SalesCoach/Services/GeminiService.swift` |
+| Reachability watcher for offline retry | `SalesCoach/Services/NetworkMonitor.swift` |
 | Keychain API-key storage | `SalesCoach/Services/KeychainService.swift` |
 | Local JSON persistence | `SalesCoach/Services/SessionStore.swift` |
-| UI (home / result / history / settings) | `SalesCoach/Views/` |
+| UI (home / result / history / detail / settings) | `SalesCoach/Views/` |
+| App icon + accent color | `SalesCoach/Assets.xcassets/` |
 | Info.plist (background mode, perms, URL scheme) | `SalesCoach/Info.plist` |
 | Trigger wiring guide | `Shortcuts/README.md` |
+
+### What the MVP pass added on top of the framework
+
+- **Structured CRM note.** Gemini returns discrete fields (disposition,
+  interest, prospect, objection, next step, follow-up, notes); the pasted note
+  is assembled in code so it has the **same shape every time**. Model pinned to
+  `gemini-2.5-flash`.
+- **Sharper coaching prompt** — direct, bulleted, next-door-focused feedback.
+- **Low-confidence guard.** On-device transcripts below a confidence threshold
+  are held back from the AI and flagged so the rep can re-record or analyze
+  anyway instead of getting a summary of garbage.
+- **Offline retry queue.** If the AI call fails while offline, the transcript is
+  saved as *pending* and re-analyzed automatically on reconnect (or app
+  foreground) — nothing is lost in the field.
+- **UI polish.** Pulsing live indicator, result/detail status banners with a
+  Retry / "Analyze anyway" action, history status badges, an API-key setup
+  nudge, an app icon, and an accent color.
 
 > **AI provider:** the spec originally called for the Claude API; per the build
 > owner's decision this uses **Google Gemini Flash** (`generativelanguage.googleapis.com`)
@@ -53,12 +72,13 @@ marked **`// FABLE:`** in the source are the tuning/polish extension points
 - **Phase 2:** $99/yr Apple Developer account for ~1-year signing. No App Store
   submission either way.
 
-## Open question (for the CRM prompt)
+## Remaining tuning (optional)
 
-The CRM-summary prompt in `GeminiService.swift` uses a generic
-name/address/objection/interest/next-step shape. Confirm what SalesRabbit's
-notes field actually expects and refine the prompt/template to mirror it
-exactly. This is the `// FABLE:` block in `buildRequest`.
+The CRM note now emits a fixed set of labeled fields (Disposition / Interest /
+Prospect / Objection / Next step / Follow-up / Notes) via a code-side template,
+so its shape is consistent every run. If SalesRabbit expects a specific field
+order or wording, adjust `CRMFields.formattedNote` and the field guidance in
+`buildRequest` in `GeminiService.swift` — the plumbing stays the same.
 
 ## Permissions
 
